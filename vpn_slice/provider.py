@@ -1,5 +1,7 @@
 from abc import ABCMeta, abstractmethod
 from ipaddress import ip_interface
+from subprocess import CalledProcessError
+from sys import stderr
 
 
 class ProcessProvider(metaclass=ABCMeta):
@@ -57,6 +59,18 @@ class RouteProvider(metaclass=ABCMeta):
     @abstractmethod
     def remove_route(self, destination):
         """Remove a route to a destination."""
+
+    def remove_routes(self, destinations):
+        """Remove many routes, continuing past failures.
+
+        Default is one call per route; providers may batch. A warning is
+        printed for each route that could not be removed.
+        """
+        for dest in destinations:
+            try:
+                self.remove_route(dest)
+            except CalledProcessError:
+                print(f"WARNING: could not delete route ({dest})", file=stderr)
 
     @abstractmethod
     def get_route(self, destination):

@@ -131,15 +131,11 @@ def do_disconnect(env, args):
     #   2. Explicit split-exclude routes (same)
     #   3. Normal (split-)include routes (might already be deleted if the
     #      interface is being disabled; platform-dependent)
-    for dest, desc in chain(tagged([env.gateway], "route to VPN gateway"),
-                            tagged(args.exc_subnets, "split-exclude route"),
-                            tagged(args.subnets, "route")):
-        try:
-            providers.route.remove_route(dest)
-        except CalledProcessError:
-            print(f"WARNING: could not delete {desc} ({dest})", file=stderr)
-    else:
-        providers.route.flush_cache()
+    dests = [dest for dest, _ in chain(tagged([env.gateway], "route to VPN gateway"),
+                                       tagged(args.exc_subnets, "split-exclude route"),
+                                       tagged(args.subnets, "route"))]
+    providers.route.remove_routes(dests)
+    providers.route.flush_cache()
 
     # remove firewall rule blocking incoming traffic
     if 'firewall' in providers and not args.incoming:

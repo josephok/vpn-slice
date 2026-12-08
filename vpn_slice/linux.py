@@ -72,6 +72,12 @@ class Iproute2Provider(RouteProvider):
     def remove_route(self, destination):
         self._iproute('route', 'del', destination)
 
+    def remove_routes(self, destinations):
+        # -force keeps going after a failure; ip reports each failure on stderr
+        lines = ''.join(f'route del {dest}\n' for dest in destinations)
+        if lines:
+            subprocess.run([self.iproute, '-force', '-batch', '-'], input=lines, universal_newlines=True)
+
     def get_route(self, destination):
         dest = str(destination).split('/', 1)[0]
         r = self._iproute('route', 'get', dest)
