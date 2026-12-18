@@ -18,20 +18,25 @@ from .util import slurpy
 from .version import __version__
 
 
-def get_default_providers():
+def get_dns_provider():
+    # imported lazily: only needed when hosts are looked up
     try:
         from .dnspython import DNSPythonProvider
     except ImportError:
-        DNSPythonProvider = None
+        from .posix import DigProvider
+        return DigProvider()
+    return DNSPythonProvider()
 
+
+def get_default_providers():
     if platform.startswith('linux'):
         from .linux import CheckTunDevProvider, Iproute2Provider, IptablesProvider, ProcfsProvider
-        from .posix import DigProvider, PosixHostsFileProvider
+        from .posix import PosixHostsFileProvider
         return dict(
             process = ProcfsProvider,
             route = Iproute2Provider,
             firewall = IptablesProvider,
-            dns = DNSPythonProvider or DigProvider,
+            dns = get_dns_provider,
             hosts = PosixHostsFileProvider,
             prep = CheckTunDevProvider,
         )
@@ -39,12 +44,12 @@ def get_default_providers():
         from platform import release
 
         from .mac import BSDRouteProvider, MacSplitDNSProvider, PfFirewallProvider, PsProvider
-        from .posix import DigProvider, PosixHostsFileProvider
+        from .posix import PosixHostsFileProvider
         parsed_release = tuple(int(d) if d.isdigit() else 0 for d in release().split("."))
         return dict(
             process=PsProvider,
             route=BSDRouteProvider,
-            dns=DNSPythonProvider or DigProvider,
+            dns=get_dns_provider,
             hosts=PosixHostsFileProvider,
             domain_vpn_dns=MacSplitDNSProvider,
             # PF firewall was released with MacOS 10.6 Snow Leopard (= Darwin kernel 10.0)
@@ -54,11 +59,11 @@ def get_default_providers():
     elif platform.startswith('freebsd'):
         from .freebsd import ProcfsProvider
         from .mac import BSDRouteProvider
-        from .posix import DigProvider, PosixHostsFileProvider
+        from .posix import PosixHostsFileProvider
         return dict(
             process = ProcfsProvider,
             route = BSDRouteProvider,
-            dns = DNSPythonProvider or DigProvider,
+            dns = get_dns_provider,
             hosts = PosixHostsFileProvider,
         )
     else:
@@ -545,17 +550,7 @@ def main(args=None, environ=os.environ):
         p, args, env = parse_args_and_env(args, environ)
         self_test = args.self_test
 
-        # Set platform-specific providers
-        providers = slurpy()
-        for pn, pv in get_default_providers().items():
-            try:
-                if isinstance(pv, Exception):
-                    raise pv
-                providers[pn] = pv()
-            except Exception as e:
-                print(f"WARNING: Couldn't configure {pn} provider: {e}", file=stderr)
-
-        # Fail if necessary providers are missing
+        # Determine which providers are necessary
         required = {'route', 'process'}
         # The hosts provider is required unless:
         #   1) '--no-ns-hosts --no-host-names' specified, '--kerberos-dc' unspecified or
@@ -569,8 +564,23 @@ def main(args=None, environ=os.environ):
         # The DNS provider is required if:
         #   1) Any hosts are specified
         #   2) '--prevent-idle-timeout' is specified
-        if args.hosts or args.prevent_idle_timeout:
+        #   3) '--kerberos-dc' is specified
+        if args.hosts or args.prevent_idle_timeout or args.kerberos_dc:
             required.add('dns')
+
+        # Set platform-specific providers (the DNS provider only if required)
+        providers = slurpy()
+        for pn, pv in get_default_providers().items():
+            if pn == 'dns' and pn not in required:
+                continue
+            try:
+                if isinstance(pv, Exception):
+                    raise pv
+                providers[pn] = pv()
+            except Exception as e:
+                print(f"WARNING: Couldn't configure {pn} provider: {e}", file=stderr)
+
+        # Fail if necessary providers are missing
         missing_required = {p for p in required if p not in providers}
         if missing_required:
             raise RuntimeError(f"Aborting because providers for {' '.join(missing_required)} are required; use --help for more information")

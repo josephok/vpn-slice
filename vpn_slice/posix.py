@@ -2,7 +2,6 @@ import fcntl
 import os
 import subprocess
 from ipaddress import ip_address
-from itertools import product
 from signal import SIGTERM
 
 from .provider import DNSProvider, HostsProvider, ProcessProvider

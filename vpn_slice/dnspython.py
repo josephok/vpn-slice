@@ -1,5 +1,4 @@
 from ipaddress import ip_address
-from sys import stderr
 
 from dns.name import from_text, root
 from dns.resolver import NXDOMAIN, NoAnswer, Resolver, Timeout
